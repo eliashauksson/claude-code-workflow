@@ -9,7 +9,7 @@ How a project is built with Claude Code in small, reviewed steps. Claude writes 
 3. **The user approves the plan.** Nothing is built before that. The approved plan is committed as a file.
 4. The `executor` subagent builds the approved plan, with tests, and stops if the plan does not fit the code.
 5. The user looks at anything visible, as early as possible.
-6. Claude cleans up and checks the texts Codex writes, then gives the `reviewer` subagent only the plan and the full diff, and OpenAI's Codex the plan and the changed code, fixes those findings that hold up and belong to the step, shows the user all of them and runs the other checks (section 8).
+6. Claude cleans up. `/code-review` and OpenAI's Codex, which gets the plan and the changed code, then review the code while the documents are written and checked, and the `reviewer` subagent gets only the plan and the full diff, documents included. Claude fixes those findings that hold up and belong to the step, shows the user all of them and runs the other checks (section 8).
 7. **The user reviews and approves the step.** Claude then writes the records, commits, builds the commit from a clean checkout, merges and pushes (sections 5 and 10).
 8. A buffer step ends every milestone: no new features, everything unchecked gets checked (section 9).
 
@@ -24,7 +24,7 @@ A bounded change, whose behaviour changes in a known way, has a short process of
    - copies the content of `project-claude/` to `.claude/` and deletes `project-claude/`, so that the project has no second copy. The skills have nothing to fill in. What differs between projects goes into "This project" in `CLAUDE.md`
    - looks for the `executor` and `reviewer` agents in `~/.claude/agents/`. If they are missing, it creates them from section 13, in the project's `.claude/agents/`, or in `~/.claude/agents/` if the user wants them in every project
    - reads `~/.claude/CLAUDE.md`, if there is one, and tells the user where it contradicts this file, before writing the project's `CLAUDE.md`
-   - makes the hook executable (`chmod +x .claude/hooks/test-on-stop.sh`) and checks that `jq` is installed
+   - makes the hook executable (`chmod +x .claude/hooks/test-on-stop.sh`) and checks that `jq` and `flock` are installed
    - adds `out/`, `.claude/settings.local.json` and `.claude/worktrees/` to `.gitignore`; the rest of `.claude/` is committed
    - saves the working habit of section 12 to its memory
    - lists the settings outside the repository (below) and offers to set them, one at a time, each with the user's approval
@@ -41,7 +41,7 @@ A bounded change, whose behaviour changes in a known way, has a short process of
 - the main session's model and saved effort: `/model opus`, then `/effort <level>` (section 6)
 - the two agents and the short global `CLAUDE.md` of section 13, if the workflow should hold in every project
 - in auto mode, rules that let the build and test commands run in this project without a prompt, so that checks can run in the background: in `~/.claude/settings.json`, `autoMode.allow`. Its entries are plain sentences, not patterns, and the list needs `"$defaults"`, or Claude Code's built-in exceptions are lost. For example `["$defaults", "Running cmake and ctest in <project path> is allowed: local builds and tests"]`
-- the programs the workflow needs: `jq` for the hook, `gdbus` for `run_beside.py`, and the build tools
+- the programs the workflow needs: `jq` and `flock` for the hook, `gdbus` for `run_beside.py`, and the build tools
 - access to the models the workflow names. Fable is optional (section 6): without it, open-ended planning runs on Opus too.
 - for Codex (optional, see "Without Codex" in `CLAUDE.md`), which reviews and writes the texts for readers: the files `tools/codex-*` of this project, Codex, installed with `npm install -g --prefix ~/.local @openai/codex` and signed in with `codex login`, and `bwrap`. Ubuntu 24.04 also needs the AppArmor profile `bwrap-userns-restrict` from the package `apparmor-profiles`. `tools/codex-review.sh --check <step> <plan>` tests the export and the fence without starting Codex; it needs a login, but doesn't check that it still works.
 - as an offer, not a default: `"permissions": {"ask": ["Bash(git push *)"]}` in the project's settings, so that Claude Code asks before every push. That is one click per step, and `git -C <folder> push` gets past it.
@@ -232,6 +232,8 @@ The checks, their order and the form of the summary are in `.claude/skills/step/
 - **Three reviews, because each sees something else.** The `reviewer` asks whether the change does what the plan says. `/code-review` looks for bugs without the plan. Codex is another company's model.
 - **Codex runs behind a fence.** `tools/codex-review.sh` sends OpenAI only the files git knows, the plan and the diff: in the fence the project folder, its data and the rest of the home folder don't exist and only OpenAI's servers can be reached. The fence is tested before every review. Codex's own permission settings are not used for this, because it runs without them if they are missing or a wrong option is given.
 - **Codex gets no second round.** After the fixes the `reviewer` gets only what the fixes changed, which is cheaper and leaves Codex's limit for the next step.
+- **One pass counts everywhere.** Every full test run goes through the stop hook's script, which records the pass for exactly this code. Before, a run by hand didn't count for the hook, which then repeated minutes of tests on the same code. The clean checkout runs them in any case, as it looks for what the working folder hides.
+- **The code is reviewed before the documents are done.** `/code-review` and Codex don't judge the documents, so they need not wait for them, and if they are back by the time the documents are done, the `reviewer` sees the change with their findings fixed.
 - **The checks run side by side** where they can, because long builds and reviews would otherwise add up. Timings are the exception: a build beside them makes their numbers wrong.
 
 ## 9. Buffer steps
@@ -334,7 +336,7 @@ Before starting, read `STATUS.md` (Current step, Not yet checked, Known limits, 
 
 Load the skill before you start. If it isn't available, read `.claude/skills/step/SKILL.md`. The `executor` and `reviewer` subagents follow their own files and start none of these skills; an `executor`'s plan is already approved, so it builds it and doesn't plan again, hand it on or commit.
 
-**Bounded change.** On a branch. Show a plan of half a page, at most 250 words, in the terminal (goal, files, Conventions touched, tests with their expected values, done when, out of scope) and wait for approval. Build it yourself, with tests. If it changes what the program shows, the user looks first. Then `/code-review medium` and the `reviewer` with the plan and the full diff. Codex reviews it too only if it touches a part that "This project" names as reviewed at `high`. Run checks 1, 2, 4, 7 and 8 of `.claude/skills/step/checks.md`, show the findings and ask for approval to merge. `HISTORY.md` gets one line; `STATUS.md` changes only if its Next action, limits or open questions do. If it grows past these limits, stop and plan it as a step.
+**Bounded change.** On a branch. Show a plan of half a page, at most 250 words, in the terminal (goal, files, Conventions touched, tests with their expected values, done when, out of scope) and wait for approval. Build it yourself, with tests. If it changes what the program shows, the user looks first. Then `/code-review medium` and, once the documents are done, the `reviewer` with the plan and the full diff. Codex reviews it too only if it touches a part that "This project" names as reviewed at `high`. Run checks 1, 2, 4, 7 and 8 of `.claude/skills/step/checks.md`, show the findings and ask for approval to merge. `HISTORY.md` gets one line; `STATUS.md` changes only if its Next action, limits or open questions do. If it grows past these limits, stop and plan it as a step.
 
 **Work of every size**
 
@@ -353,7 +355,7 @@ Load the skill before you start. If it isn't available, read `.claude/skills/ste
 - **You write** plans, records, conventions, model cards, commit messages, the workflow's files, prompts, model inputs, comments, docstrings and isolated version, date or count updates. Codex writes the texts for readers.
 - **Reports.** Start with the result and what it means for the user, then what they need to decide. Use plain, full sentences, explain a term or step number the first time, and leave side details to the records. Where figures are compared or change over time, show a chart, and keep a table for exact values.
 - **Time.** Give a rough time with every plan (building and checks separately) and when starting a trial or long run, based on similar steps. Say so when it turns out much longer, and give the actual time at the end.
-- **Heavy jobs,** for the `executor` too: one at a time where possible.
+- **Slow commands,** for the `executor` too: drop none. Run independent ones together, but heavy jobs one at a time where possible, and make a script you write to check or measure something finish in about a minute, unless a reliable answer needs longer.
 
 ## Without Codex
 
@@ -468,6 +470,8 @@ You implement a plan the user has already approved. The task message gives the p
   interface text, which it replaces later. Otherwise write the documents and texts the plan asks for.
 - Work through the steps in order. Build only what the plan asks for.
 - Run the tests the plan or the project names, after each step where that is practical and always at the end.
+  If the project has `.claude/hooks/test-on-stop.sh`, make the full run at the end with it, once the code is final:
+  `echo '{}' | .claude/hooks/test-on-stop.sh`. It records the pass, so that nobody repeats it on the same code.
 - Never make a test pass by special-casing it, loosening a tolerance, changing an expected or pinned value, or
   skipping it, unless the plan says so. If a test seems wrong, stop and report it.
 - Keep slow commands short without dropping any: run independent ones together where the machine can take it, and
@@ -554,29 +558,34 @@ Opus is the default model, and the stop hook is set up here. Commit this file an
 
 ### `.claude/hooks/test-on-stop.sh`
 
-Builds and tests whenever Claude stops and the code differs from the last tested version. It does nothing while the `executor` is at work, and runs at the next stop after that. Make it executable (`chmod +x`). It needs `jq`. Adapt the three places marked ADAPT. Keep the tests fast enough to run at every stop: for C++, a debug build at `-O1` (with AddressSanitizer and UBSan, warnings as errors) and tests run in parallel help most.
+Builds and tests whenever Claude stops and no run has passed on this code yet. It does nothing while the `executor` is at work, and runs at the next stop after that. **Every full test run goes through this script,** by hand too (check 1 in `checks.md`): it records a pass for the content of the files, in the git folder that all worktrees share, so nobody repeats it on the same code. Make it executable (`chmod +x`). It needs `jq` and `flock`. Adapt the three places marked ADAPT. Keep the tests fast enough to run at every stop: for C++, a debug build at `-O1` (with AddressSanitizer and UBSan, warnings as errors) and tests run in parallel help most.
 
 ```bash
 #!/usr/bin/env bash
-# Stop hook: when the code differs from the last tested version, build and
-# run the tests.
+# Stop hook: when no run has passed on this code yet, build and run the tests.
 #
 # - The executor subagent is still building: exit 0, the code is half-written.
-# - Code unchanged since the last pass: exit 0 at once.
+# - This code has passed, in this checkout or another worktree: exit 0 at once.
 # - Tests fail: exit 2 with the reason as JSON on stdout, so Claude is shown the
 #   failure and keeps working. Not on stderr alone: Claude Code takes "No such
 #   file" there (a missing header) for a missing hook, and lets Claude stop.
 # - Claude already continued once because of this hook (stop_hook_active):
 #   let it stop, and warn the user if the tests still fail.
 #
-# Results are keyed by a fingerprint of every file the build and tests read.
-# Stamps live in the build folder, so deleting it resets them.
-# Running this script by hand (echo '{}' | .claude/hooks/test-on-stop.sh)
-# records a pass the same way, so the hook won't repeat it.
+# By hand, for every full test run: echo '{}' | .claude/hooks/test-on-stop.sh
+# With --always it runs although this code has passed. The clean checkout needs
+# that: it looks for files that git ignores, which the fingerprint can't see.
+#
+# It tests the checkout it lies in. Passes are recorded in the git folder, which
+# all worktrees share, in a file named by a fingerprint of this script and of
+# every file the build and tests read. A second run in the same checkout waits for the first.
 set -uo pipefail
 
+always=false
+[ "${1:-}" = "--always" ] && always=true
+
 input=$(cat)
-cd "${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}" || exit 0
+cd "$(dirname "$(readlink -f "$0")")/../.." || exit 0
 
 active=$(jq -r '.stop_hook_active // false' <<<"$input" 2>/dev/null)
 
@@ -585,37 +594,62 @@ if jq -e 'any(.background_tasks[]?; .agent_type == "executor")' <<<"$input" >/de
     exit 0
 fi
 
-build_dir=build/debug   # ADAPT: where the stamps and the log go
+build_dir=build/debug   # ADAPT: where the log goes
 log="$build_dir/claude-stop-hook.log"
-pass_stamp="$build_dir/.claude-tests-passed"
 fail_stamp="$build_dir/.claude-tests-failed"
+passes="$(git rev-parse --path-format=absolute --git-common-dir)/claude-tests-passed"
 
 # Hash of every tracked or untracked (not ignored) file the build and tests
 # read. A deleted file drops out of the list, which changes the hash too.
+# Sorted, as git lists a file elsewhere once it is added.
 paths=(CMakeLists.txt CMakePresets.json src tests)   # ADAPT: everything the build and tests read
-fingerprint=$(git ls-files -co --exclude-standard -z -- "${paths[@]}" \
-    | xargs -0 -r sha256sum 2>/dev/null | sha256sum | cut -d' ' -f1)
+fingerprint() {
+    git ls-files -co --exclude-standard -z -- "${paths[@]}" .claude/hooks/test-on-stop.sh \
+        | LC_ALL=C sort -zu | xargs -0 -r sha256sum 2>/dev/null | sha256sum | cut -d' ' -f1
+}
 
-[ "$(cat "$pass_stamp" 2>/dev/null)" = "$fingerprint" ] && exit 0
+mkdir -p "$build_dir"
+exec 9>"$build_dir/claude-stop-hook.lock"
+flock 9 || { echo "Stop hook: no lock, so the tests did not run. Is flock installed?" >&2; exit 1; }
+code=$(fingerprint)
 
-if [ "$(cat "$fail_stamp" 2>/dev/null)" = "$fingerprint" ]; then
+if ! $always && passed=$(cat "$passes/$code" 2>/dev/null); then
+    echo "The tests have passed on this code: $passed"
+    exit 0
+fi
+
+if ! $always && [ "$(cat "$fail_stamp" 2>/dev/null)" = "$code" ]; then
     unchanged=" (code unchanged since that run)"
 else
     unchanged=""
-    mkdir -p "$build_dir"
+    rm -f "$fail_stamp"   # the log it belongs to is overwritten now
     {
         # ADAPT: the project's configure, build and test commands.
         # Configure every time (about 1 s), so preset changes always apply.
         cmake --preset debug &&
             cmake --build --preset debug &&
             ctest --preset debug --output-on-failure
-    } >"$log" 2>&1
-    if [ $? -eq 0 ]; then
-        echo "$fingerprint" >"$pass_stamp"
-        rm -f "$fail_stamp"
+    } >"$log" 2>&1 9>&-   # 9: a program that the tests leave running must not keep the lock
+    status=$?
+    # An edit during the run: nobody knows which version was tested.
+    same=true
+    [ "$(fingerprint)" = "$code" ] || same=false
+    if [ $status -eq 0 ]; then
+        if ! $same; then
+            echo "Stop hook: the tests passed, but the code changed during the run, so the pass doesn't count." >&2
+            exit 1
+        fi
+        if mkdir -p "$passes" && echo "$(date '+%F %H:%M') in $PWD, log: $log" >"$passes/$code"; then
+            echo "The tests pass. Log: $PWD/$log"
+        else
+            echo "The tests pass, but the pass could not be recorded in $passes. Log: $PWD/$log"
+        fi
         exit 0
     fi
-    echo "$fingerprint" >"$fail_stamp"
+    if $same; then
+        echo "$code" >"$fail_stamp"
+        rm -f "$passes/$code"   # an older pass on this code no longer counts
+    fi
 fi
 
 if [ "$active" = "true" ]; then
@@ -627,7 +661,7 @@ fi
 {
     echo "Stop hook: the build or tests fail$unchanged. Fix this before stopping."
     echo "If you must stop anyway (for example, to ask the user something), say that the tests fail and why."
-    echo "If the failure was not caused by the code (a killed run, a flaky test), delete $fail_stamp and run this script again: echo '{}' | .claude/hooks/test-on-stop.sh"
+    echo "If the failure was not caused by the code (a killed run, a flaky test), run this script again: echo '{}' | .claude/hooks/test-on-stop.sh --always"
     echo "Full log: $log. Last 40 lines, passing tests left out:"
     grep -vE '^ +Start +[0-9]+: |Test +#[0-9]+: .*Passed' "$log" | tail -n 40
 } | jq -Rs '{decision: "block", reason: .}'
