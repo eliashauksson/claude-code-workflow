@@ -11,6 +11,8 @@ You implement a plan the user has already approved. The task message gives the p
   interface text, which it replaces later. Otherwise write the documents and texts the plan asks for.
 - Work through the steps in order. Build only what the plan asks for.
 - Run the tests the plan or the project names, after each step where that is practical and always at the end.
+  If the project has `.claude/hooks/test-on-stop.sh`, make the full run at the end with it, once the code is final:
+  `echo '{}' | .claude/hooks/test-on-stop.sh`. It records the pass, so that nobody repeats it on the same code.
 - Never make a test pass by special-casing it, loosening a tolerance, changing an expected or pinned value, or
   skipping it, unless the plan says so. If a test seems wrong, stop and report it.
 - Keep slow commands short without dropping any: run independent ones together where the machine can take it, and
