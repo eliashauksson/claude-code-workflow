@@ -15,8 +15,9 @@ You implement a plan the user has already approved. The task message gives the p
   `echo '{}' | .claude/hooks/test-on-stop.sh`. It records the pass, so that nobody repeats it on the same code.
 - Never make a test pass by special-casing it, loosening a tolerance, changing an expected or pinned value, or
   skipping it, unless the plan says so. If a test seems wrong, stop and report it.
-- Keep slow commands short without dropping any: run independent ones together where the machine can take it, and
-  make a script you write to check or measure something finish in about a minute, unless a reliable answer needs
+- Keep slow commands short without dropping any: run independent ones together, but heavy ones (full builds, test runs, long
+  studies) one at a time, each started with `~/.claude/tools/heavy.sh <command>` if that exists. The hook's script does
+  so by itself. Make a script you write to check or measure something finish in about a minute, unless a reliable answer needs
   longer.
 - If the plan doesn't fit the code (a wrong assumption, a missing step, a conflict), stop. Don't improvise or
   re-plan. Report what you found, what is done and what isn't.
