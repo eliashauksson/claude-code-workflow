@@ -11,3 +11,6 @@
 - Don't pass a model or effort when starting them; their files set both.
 - Everything runs on Opus 5.6. Suggest Fable only for vague, open-ended planning or a second opinion on a major
   architecture decision.
+- Heavy jobs (full builds and test runs, long studies, timings) run one at a time on this computer, in and outside
+  projects. Start each in the background with `~/.claude/tools/heavy.sh <command>`, which waits for its turn, and read
+  its output: if it waits, tell me for which job and about how long. A project's stop hook does this by itself.
