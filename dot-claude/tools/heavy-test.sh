@@ -382,6 +382,14 @@ test_now() {
     check "one that has not written its name yet is called that" has "$root/out" "a timing that just began: "
     wait
 
+    : >"$state/running/empty"
+    flock "$state/running/empty" sleep 1 &
+    sleep 0.2
+    "$heavy" --now --timing true >"$root/out"
+    check "a timing waits for a job that could not write its name" [ $? -eq 75 ]
+    check "and says so" has "$root/out" "a job that could not write its name: no earlier run"
+    wait
+
     # A study starts one my_solver after another: that is still one thing to wait for.
     cp "$(command -v sleep)" "$root/bin/my_solver"
     (for i in 0.51 0.52 0.53 0.54; do "$root/bin/my_solver" $i; done) &
@@ -469,8 +477,11 @@ test_times() {
     check "each project, or folder outside git, has times of its own" \
         [ "$(cat "$root/out")" = $'about 4 min left\nabout 10 min left\nabout 20 min left' ]
 
+    # A slow tail between reading the times and writing them: unlocked, some get lost.
+    printf '#!/bin/sh\n%s "$@"\nsleep 0.2\n' "$(command -v tail)" >"$root/bin/tail"
+    chmod +x "$root/bin/tail"
     : >"$times"
-    for job in 1 2 3 4 5 6 7 8; do "$heavy" bash -c "sleep 5.1; : $job" & done
+    for job in 1 2 3 4 5 6 7 8; do PATH=$root/bin:$PATH "$heavy" bash -c "sleep 5.1; : $job" & done
     wait
     check "of jobs that end together every time is kept" [ "$(sed 's/.* //' "$times" | sort | tr -d '\n')" = 12345678 ]
 }
@@ -570,6 +581,23 @@ test_folder() {
     echo "$by_hand" | test_s=1 "$two/$hook" >/dev/null 2>&1
     wait
     check "in two worktrees they run side by side" order "build build test test"
+
+    echo built >"$one/src/code.txt"
+    cp "$(command -v sleep)" "$root/bin/ninja"
+    start
+    (cd "$one/build" && exec "$root/bin/ninja" 2.5) &
+    sleep 0.3
+    run_hook "$one" "$automatic"
+    check "while a build runs in the build folder, the automatic run hands back" [ $? -eq 2 ]
+    check "and names it" has "$root/out" "ninja, which already runs in $one/build"
+    run_hook "$two" "$by_hand" --always
+    check "a build in another worktree is not waited for" [ "$(took_ms)" -lt 2000 ]
+    start
+    run_hook "$one" "$by_hand"
+    check "a run by hand waits for the build, then tests" [ $? -eq 0 -a "$(took_ms)" -ge 500 ]
+    check "all of it" order "$ran"
+    check "it says so once" [ "$(grep -c "Waiting for: ninja" "$root/err")" = 1 ]
+    wait
 
     echo left >"$one/src/code.txt"
     sed -i 's/^build_and_test() {/& sleep 60 \& disown;/' "$two/$hook"

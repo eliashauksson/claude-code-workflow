@@ -238,7 +238,7 @@ The checks, their order and the form of the summary are in `.claude/skills/step/
 - **One pass counts everywhere.** Every full test run goes through the stop hook's script, which records the pass for exactly this code. Before, a run by hand didn't count for the hook, which then repeated minutes of tests on the same code. The clean checkout runs them in any case, as it looks for what the working folder hides.
 - **The code is reviewed before the documents are done.** `/code-review` and Codex don't judge the documents, so they need not wait for them, and if they are back by the time the documents are done, the `reviewer` sees the change with their findings fixed.
 - **The checks run side by side** where they can, because long builds and reviews would otherwise add up. Timings are the exception: a build beside them makes their numbers wrong.
-- **Only a timing has the computer to itself.** For a day every heavy job ran alone, and a long study held up every test. Now they run side by side. Two test runs at once each take longer, as one can use every core, but a short job no longer waits behind a long one. A timing beside another job would be wrong, no session can see the jobs of another, and a rule on paper leaves it to each session to remember. So `~/.claude/tools/heavy.sh` sees to it, for all projects and for work outside them. A timing waits until every job has ended, also those started without the script, which it knows by name. New jobs wait from the moment it asks, or with several sessions at work it might never get its turn. The user is told for which job something waits and about how long: the script keeps the times of earlier runs, and the hook hands back to Claude at once instead of waiting in silence. Not limited: how many jobs run at once, and their memory together. Two runs of the hook in one folder take turns, as they would build in the same place; for other builds that is a rule in `checks.md`.
+- **Only a timing has the computer to itself.** For a day every heavy job ran alone, and a long study held up every test. Now they run side by side. Two test runs at once each take longer, as one can use every core, but a short job no longer waits behind a long one. A timing beside another job would be wrong, no session can see the jobs of another, and a rule on paper leaves it to each session to remember. So `~/.claude/tools/heavy.sh` sees to it, for all projects and for work outside them. A timing waits until every job has ended, also those started without the script, which it knows by name. New jobs wait from the moment it asks, or with several sessions at work it might never get its turn. The user is told for which job something waits and about how long: the script keeps the times of earlier runs, and the hook hands back to Claude at once instead of waiting in silence. Not limited: how many jobs run at once, and their memory together. The hook waits for whatever else builds in its build folder, as two builds there would spoil each other; for builds by hand that is a rule in `checks.md`.
 
 ## 9. Buffer steps
 
@@ -568,7 +568,7 @@ Opus is the default model, and the stop hook is set up here. Commit this file an
 
 ### `.claude/hooks/test-on-stop.sh`
 
-Builds and tests whenever Claude stops and no run has passed on this code yet. It does nothing while the `executor` is at work, and runs at the next stop after that. **Every full test run goes through this script,** by hand too (check 1 in `checks.md`): it records a pass for the content of the files, in the git folder that all worktrees share, so nobody repeats it on the same code. The build and tests are a heavy job, so it needs `~/.claude/tools/heavy.sh` (section 8); behind a timing, or another run in the same folder, the automatic run hands back to Claude at once. Make it executable (`chmod +x`). It also needs `jq`. Adapt the part marked ADAPT at the top; the rest is the same in every project, so a newer version replaces it as a whole. Keep the tests fast enough to run at every stop: for C++, a debug build at `-O1` (with AddressSanitizer and UBSan, warnings as errors) and tests run in parallel help most.
+Builds and tests whenever Claude stops and no run has passed on this code yet. It does nothing while the `executor` is at work, and runs at the next stop after that. **Every full test run goes through this script,** by hand too (check 1 in `checks.md`): it records a pass for the content of the files, in the git folder that all worktrees share, so nobody repeats it on the same code. The build and tests are a heavy job, so it needs `~/.claude/tools/heavy.sh` (section 8); behind a timing, or another build in the same build folder, the automatic run hands back to Claude at once. Make it executable (`chmod +x`). It also needs `jq`. Adapt the part marked ADAPT at the top; the rest is the same in every project, so a newer version replaces it as a whole. Keep the tests fast enough to run at every stop: for C++, a debug build at `-O1` (with AddressSanitizer and UBSan, warnings as errors) and tests run in parallel help most.
 
 ```bash
 #!/usr/bin/env bash
@@ -591,8 +591,8 @@ Builds and tests whenever Claude stops and no run has passed on this code yet. I
 # every file the build and tests read.
 #
 # The build and tests are a heavy job (~/.claude/tools/heavy.sh): they run beside
-# others, but wait for a timing, which has the computer to itself, and for another
-# run in the same checkout, which builds in the same folder. The automatic run
+# others, but wait for a timing, which has the computer to itself, and for whatever
+# else builds or tests in the same build folder. The automatic run
 # doesn't wait in silence: it exits 2, so that Claude tells the user what the tests
 # wait for and starts them by hand. A run by hand waits as long as it takes, so
 # start it in the background.
@@ -640,16 +640,33 @@ by_hand=true
 [ "$(jq -r '.hook_event_name // ""' <<<"$input" 2>/dev/null)" = "Stop" ] && by_hand=false
 
 mkdir -p "$build_dir"
-# One run at a time in this checkout. Before the fingerprint: whoever waited here
-# then finds what the other run recorded.
+# One build at a time in this build folder: a lock for runs of this script, a look at
+# the processes for a build or test that was started without it. Before the
+# fingerprint: whoever waited here then finds what the other run recorded.
+build_program() {   # the program that builds or tests in the build folder, if any
+    local pid folder
+    folder=$(readlink -f "$build_dir")
+    for pid in $(pgrep -r R,S,D -x 'cmake|ctest|ninja|make'); do
+        [[ $(readlink "/proc/$pid/cwd")/ == "$folder"/* ]] && cat "/proc/$pid/comm" 2>/dev/null && return
+    done
+    return 1
+}
 if [ "${CLAUDE_HEAVY_JOB:-}" = 1 ]; then
     exec 9>"$build_dir/.claude-tests-lock"
-    if ! flock -n 9; then
-        other="another run of these tests in the same folder, $PWD"
+    told=
+    while true; do
+        if ! flock -n 9; then
+            other="another run of these tests in the same folder, $PWD"
+        elif program=$(build_program); then
+            other="$program, which already runs in $PWD/$build_dir"
+        else
+            break
+        fi
         $by_hand || { echo "$other"; exit 75; }   # 75: as heavy.sh --now says that it would wait
-        echo "Waiting for: $other" >&2
-        flock 9
-    fi
+        [ "$other" = "$told" ] || echo "Waiting for: $other" >&2
+        told=$other
+        sleep 1 9>&-
+    done
 fi
 code=$(fingerprint)
 

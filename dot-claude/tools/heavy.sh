@@ -42,7 +42,8 @@
 # (CLAUDE_HEAVY_TIMING=1).
 #
 # TWO JOBS IN ONE FOLDER are not kept apart: whoever starts them sees to it that they
-# don't build in the same place. The stop hook does so for its own runs.
+# don't build in the same place. The stop hook looks whether anything else builds
+# where it does.
 #
 # Tests: heavy-test.sh, in the workflow's repository.
 set -uo pipefail
@@ -154,9 +155,12 @@ job_in_the_way() {
         [ -e "$file" ] || continue
         # Its job was killed. None can begin in it now, as the timing holds "job".
         if flock -n "$file" true; then rm -f "$file"; continue; fi
-        { read -r holder; read -r began; read -r usual; } 2>/dev/null <"$file" || continue   # has just ended
+        if ! { read -r holder; read -r began; read -r usual; } 2>/dev/null <"$file"; then
+            [ -e "$file" ] || continue   # has just ended
+            holder="a job that could not write its name" began= usual=   # as on a full disk
+        fi
         count=$((count + 1))
-        end=$((began + ${usual:-1000000000}))
+        end=$((began + ${usual:-10000000000}))
         [ $end -gt $last ] && last=$end name=$holder left=$(estimate "$began" "$usual")
     done
     [ $count -gt 0 ] || { outside_job; return; }
