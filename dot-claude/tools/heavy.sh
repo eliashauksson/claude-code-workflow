@@ -20,12 +20,14 @@
 # Exit status: the command's, or 75 as above, or 1 if it can't run: no lock, or a
 # timing inside another job. Never 2 for that: it makes a stop hook block.
 #
-# THE LOCKS are on files in ~/.local/state/claude-heavy/. A timing holds "job" from
-# the moment it asks until it ends; every other job needs that only for the moment
-# in which it takes a file of its own in "running". The system lets go of them when
-# this script ends, however it ends, so a crash or a computer that stops leaves
-# nothing in the way. A file says in three lines which job holds it, when that began
-# (empty while it waits itself) and its usual time in seconds (empty if not known).
+# THE LOCKS are on files in ~/.local/state/claude-heavy/. Every timing shares "asks"
+# from the moment it asks until it ends, and holds "job" once it is its turn among the
+# timings. Any other job needs "asks" for itself, but only for the moment in which it
+# takes a file of its own in "running". The system lets go of them when this script
+# ends, however it ends, so a crash or a computer that stops leaves nothing in the
+# way. "job" and the files in "running" say in three lines which job holds them, when
+# that began (empty while it waits itself) and its usual time in seconds (empty if not
+# known).
 #
 # THE USUAL TIME of a command is the median of its last five runs in the same
 # project (any worktree) that succeeded and took 5 seconds or more, whatever ran
@@ -114,6 +116,7 @@ while [ "${parent:-0}" -gt 1 ]; do
 done
 
 state=$HOME/.local/state/claude-heavy
+asks=$state/asks
 place=$state/job
 running=$state/running
 times=$state/times
@@ -123,7 +126,7 @@ no_place() {
     echo "heavy.sh: can't use the locks in $state, did not run: $job" >&2
     exit 1
 }
-mkdir -p "$running" && exec 8<>"$place" || no_place
+mkdir -p "$running" && exec 6<>"$asks" 8<>"$place" || no_place
 
 minutes() { echo "$((($1 + 59) / 60)) min"; }
 
@@ -153,7 +156,7 @@ job_in_the_way() {
     local file holder began usual end name= left= last=0 count=0
     for file in "$running"/*; do
         [ -e "$file" ] || continue
-        # Its job was killed. None can begin in it now, as the timing holds "job".
+        # Its job was killed. None can begin in it now, as the timing shares "asks".
         if flock -n "$file" true; then rm -f "$file"; continue; fi
         if ! { read -r holder; read -r began; read -r usual; } 2>/dev/null <"$file"; then
             [ -e "$file" ] || continue   # has just ended
@@ -175,12 +178,15 @@ wait_for() {   # wait_for <job> <estimate>: a second, or not at all with --now
         echo "heavy.sh, $(date +%H:%M): waiting for: $1: $2" >&2
         told=$1
     fi
-    sleep 1 8>&-   # it may outlive this script, if that is killed
+    sleep 1 6>&- 8>&-   # it may outlive this script, if that is killed
 }
 
 usual=$(usual_s)
-[ -n "$timing" ] && how=--exclusive || how=--shared
-while flock -n $how 8; status=$?; [ $status -ne 0 ]; do
+turn() {   # status 1 if a timing is in the way
+    if [ -n "$timing" ]; then flock -n 8; else flock -w 0.2 6; fi   # others hold 6 for a moment only
+}
+[ -z "$timing" ] || flock --shared 6 || no_place
+while turn; status=$?; [ $status -ne 0 ]; do
     [ $status -eq 1 ] || no_place
     { read -r holder; read -r began; read -r holder_usual; } <"$place"
     wait_for "$holder" "$(estimate "$began" "$holder_usual")"
@@ -198,13 +204,13 @@ else
     mine=$(mktemp "$running/XXXXXX") && exec 9<>"$mine" && flock 9 || no_place
     trap 'rm -f "$mine"' EXIT
     name_job "since $(date +%H:%M)" "$(date +%s)"
-    exec 8>&-
+    exec 6>&-
 fi
 [ -z "$told" ] || echo "heavy.sh, $(date +%H:%M): starts after waiting $((SECONDS / 60)) min $((SECONDS % 60)) s" >&2
 
-# 8 and 9: a program that the job leaves running must not keep the locks.
+# 6, 8 and 9: a program that the job leaves running must not keep the locks.
 began=$SECONDS
-CLAUDE_HEAVY_JOB=1 CLAUDE_HEAVY_TIMING=$timing "$@" 8>&- 9>&-
+CLAUDE_HEAVY_JOB=1 CLAUDE_HEAVY_TIMING=$timing "$@" 6>&- 8>&- 9>&-
 status=$?
 took=$((SECONDS - began))
 if [ $status -eq 0 ] && [ $took -ge 5 ]; then

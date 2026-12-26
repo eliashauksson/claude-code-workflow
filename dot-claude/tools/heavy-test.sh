@@ -103,7 +103,7 @@ test_timing() {
     "$heavy" bash -c "$(say a 1.5)" &
     "$heavy" bash -c "$(say b 0.8)" &
     sleep 0.4
-    in_ "$two" --timing bash -c "$(say time 1.2)" 2>"$root/err" &
+    in_ "$two" --timing bash -c "$(say time 2)" 2>"$root/err" &
     sleep 0.3
     in_ "$other" bash -c "$(say late)" 2>"$root/late"
     wait
@@ -123,6 +123,18 @@ test_timing() {
     in_ "$two" --timing bash -c "$(say two)" 2>/dev/null
     wait
     check "two timings run one after the other" order "one one-end two two-end"
+
+    # The late jobs ask after the second timing, which waits for the first.
+    start
+    "$heavy" --timing bash -c "$(say one 1.5)" &
+    sleep 0.3
+    in_ "$two" --timing bash -c "$(say two 0.3)" 2>/dev/null &
+    sleep 0.3
+    for job in 1 2 3 4 5 6; do "$heavy" bash -c "$(say late)" 2>/dev/null & done
+    wait
+    check "a timing that waits behind another one holds back new jobs too" \
+        [ "$(head -n 4 "$calls" | tr '\n' ' ')" = "one one-end two two-end " ]
+    check "and they run after it" [ "$(grep -c 'late-end' "$calls")" = 6 ]
 
     for command in "speed_compare.py times" "app --frame-times"; do
         start
@@ -376,7 +388,7 @@ test_now() {
 
     "$heavy" --timing true
     check "a timing that has ended is not in the file any more" [ ! -s "$state/job" ]
-    flock "$state/job" sleep 1 &
+    flock --shared "$state/asks" sleep 1 &
     sleep 0.2
     "$heavy" --now true >"$root/out"
     check "one that has not written its name yet is called that" has "$root/out" "a timing that just began: "
@@ -589,7 +601,7 @@ test_folder() {
     sleep 0.3
     run_hook "$one" "$automatic"
     check "while a build runs in the build folder, the automatic run hands back" [ $? -eq 2 ]
-    check "and names it" has "$root/out" "ninja, which already runs in $one/build"
+    check "and names it" has "$root/out" "ninja, which already builds or tests in $one"
     run_hook "$two" "$by_hand" --always
     check "a build in another worktree is not waited for" [ "$(took_ms)" -lt 2000 ]
     start
@@ -597,6 +609,24 @@ test_folder() {
     check "a run by hand waits for the build, then tests" [ $? -eq 0 -a "$(took_ms)" -ge 500 ]
     check "all of it" order "$ran"
     check "it says so once" [ "$(grep -c "Waiting for: ninja" "$root/err")" = 1 ]
+    wait
+
+    local name folder
+    echo named >"$one/src/code.txt"
+    for name in ctest make cmake; do
+        cp "$(command -v sleep)" "$root/bin/$name"
+        folder=$one/build
+        [ $name != cmake ] || folder=$one   # as when it configures
+        (cd "$folder" && exec "$root/bin/$name" 1) &
+        sleep 0.3
+        run_hook "$one" "$automatic"
+        check "a $name in ${folder##*/} is one too" has "$root/out" "$name, which already builds or tests in $one"
+        wait
+    done
+    "$root/bin/ctest" 1 &
+    sleep 0.3
+    run_hook "$one" "$automatic"
+    check "a ctest in the top folder is none" [ $? -eq 0 ]
     wait
 
     echo left >"$one/src/code.txt"
@@ -650,8 +680,8 @@ test_failed() {
     run_hook "$one" "$by_hand" --always
     check "--always tests it again" order "$ran"
 
-    rm "$state/job"
-    mkdir "$state/job"   # can't be opened as a file
+    rm "$state/asks"
+    mkdir "$state/asks"   # can't be opened as a file
     echo new >"$one/src/code.txt"
     start
     run_hook "$one" "$automatic"
