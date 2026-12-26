@@ -18,7 +18,7 @@ To use it in a new project:
 
 To update the skills of a project later, copy the content of `project-claude/` over its `.claude/` again.
 
-A project that was set up before heavy jobs ran one at a time also needs the new stop hook from section 13 of
+A project that was set up before 2026-12-27 also needs the new stop hook from section 13 of
 `development-workflow.md`, with the project's own values in its part marked ADAPT, and the lines "Slow commands" and
 "Heavy jobs" of the `CLAUDE.md` template.
 
@@ -47,10 +47,11 @@ hold for all projects:
   instead of replacing it.
 - `agents/executor.md`: the subagent that builds an approved plan.
 - `agents/reviewer.md`: the subagent that reviews the change against the plan.
-- `heavy.sh`, in `tools/`: runs one heavy job (a full build, tests, a long study) at a time on the whole computer, in and outside
-  projects, and says what it waits for and about how long. It needs `flock` and `pgrep`. The stop hook of every project
-  calls it, so this file is not optional. It also waits for builds and tests that were started without it, which it knows
-  by name: add your own programs in `~/.claude/tools/heavy-names.sh`, as its comments say.
+- `heavy.sh`, in `tools/`: runs heavy jobs (a full build, tests, a long study) side by side, in and outside projects, but
+  gives a timing the whole computer to itself. Whoever waits is told for what and about how long. It needs `flock` and
+  `pgrep`. The stop hook of every project calls it, so this file is not optional. A timing also waits for builds and tests
+  that were started without it, which it knows by name: add your own programs, and the commands that are timings, in
+  `~/.claude/tools/heavy-names.sh`, as its comments say.
 - `heavy-test.sh`, beside it: its test, which stays in this repository and needs `bwrap`.
 
 Made on 2026-12-23, Codex and the skills added on 2026-12-24. These files don't update themselves.
