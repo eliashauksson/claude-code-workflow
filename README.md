@@ -1,29 +1,48 @@
 # Development workflow for new projects
 
 **`development-workflow.md`** has the reasons, the setup and templates for the files a project needs: `CLAUDE.md`, the
-status and history files, the settings, the stop hook and the script that opens windows beside the terminal.
+status and history files, the settings and the stop hook.
 
-**`project-claude/`** has the skills, which say how the work is done. They are the same in every project:
+**`project-claude/`** has the skills, which say how the work is done, and a hook. They are the same in every project:
 
 - `skills/step/`: how a step runs, from plan to merge (`SKILL.md`), and the checks before you review (`checks.md`).
 - `skills/buffer-step/`: what the review at the end of a milestone adds.
 - `skills/write-docs/`: how Codex writes the README, guides and interface text.
+- `hooks/branch-guard.sh`: refuses edits and commits on `main`, on the app's `claude/...` branches and on a detached
+  checkout, so that every piece of work gets a branch of its own first.
+
+**`.githooks/`** has two git hooks. `pre-commit` runs the branch guard before a commit. `post-commit` is optional: it
+pushes the branch after each commit, as a backup of work that is not merged yet. Setup asks whether you want it.
 
 To use it in a new project:
 
-1. Copy `development-workflow.md` and the folders `tools/` and `project-claude/` to the root of the new repository.
+1. Copy `development-workflow.md` and the folders `tools/`, `project-claude/` and `.githooks/` to the root of the new
+   repository. If it already has a `.githooks/`, don't copy over a file that is there.
 2. Start Claude Code there and say: "Set up the workflow in `development-workflow.md`." Claude then copies the content
    of `project-claude/` to the project's `.claude/`, deletes `project-claude/` there and fills in "This project" in
    `CLAUDE.md`.
 
-To update the skills of a project later, copy the content of `project-claude/` over its `.claude/` again.
+To update the skills and the branch guard of a project later, copy the content of `project-claude/` over its `.claude/` again.
 
-A project that was set up before 2026-12-27 also needs the new stop hook from section 13 of
-`development-workflow.md`, with the project's own values in its part marked ADAPT, and the lines "Slow commands" and
-"Heavy jobs" of the `CLAUDE.md` template.
+A project that was set up before 2026-12-27 needs the following, on a branch of its own:
 
-**`tools/`** has a check of the documents and the scripts for OpenAI's Codex, which reviews every step beside Claude's
-own reviews and writes the texts for readers:
+1. Copy `development-workflow.md`, the folder `.githooks/`, and the content of `project-claude/` over the project's
+   `.claude/`. From `tools/` copy the new files (`branch-guard-test.sh`, `post-commit-test.sh`, `stop-hook-test.sh`, and
+   in `python/` the window scripts with their test) and the changed ones: `codex-review-test.sh`, and `codex-fence.sh`
+   and `codex-review.sh`, which keep the project's own values in their parts marked ADAPT. Copy `post-commit` and its test
+   only if the user wants the branches pushed, and the window scripts only if the program opens windows. Section 1 of
+   `development-workflow.md` has both questions, and what to do about the name of the remote.
+2. Replace the stop hook with the one from section 13, with the project's own values in its part marked ADAPT.
+3. Add the `PreToolUse` entry of section 13 to `.claude/settings.json`.
+4. Take over the changed lines of the `CLAUDE.md` template: everything outside "This project", and there "Windows",
+   "Remote" and "Heavy jobs".
+5. Make the new hooks and scripts executable and run `git config core.hooksPath .githooks`, once per clone. A project
+   with git hooks of its own does as section 1 says instead.
+6. Once this is merged, merge `main` into the open branches, as they have none of the hooks before that.
+
+**`tools/`** has a check of the documents, the scripts that open a program's windows out of the way, the tests of the
+hooks, and the scripts for OpenAI's Codex, which reviews every step beside Claude's own reviews and writes the texts for
+readers:
 
 - `codex-review.sh`: the review of a step's plan and changed code.
 - `codex-write.sh`, with its instructions `codex-writer.md`: the README, guides and interface text. It stops when much of
@@ -34,6 +53,12 @@ own reviews and writes the texts for readers:
 - `codex-review-test.sh`, `codex-write-test.sh` and `codex-test-setup.sh`: their tests, which need no login.
 - `python/check_docs.py`, with its test `python/test_check_docs.py`: finds names of files in the documents that don't
   exist. It doesn't need Codex.
+- `python/run_hidden.py`, with its test `python/test_run_hidden.py`: runs a program without showing its windows, for
+  smoke tests and screenshots. It needs KDE Plasma 6, `dbus-run-session` and `bwrap`.
+- `python/run_beside.py`: opens a program's windows on the terminal's workspace, behind the others, for frame timings.
+  It is made for KDE Plasma 6, too, but runs the program on any desktop.
+- `branch-guard-test.sh`, `post-commit-test.sh` and `stop-hook-test.sh`: the tests of the branch guard, of the hook that
+  pushes, and of which checkout the stop hook tests.
 
 The scripts belong in the project's `tools/`, and its main branch must be called `main`. The computer needs Codex
 (`npm install -g --prefix ~/.local @openai/codex`, then `codex login`), Node.js and `bwrap` (Ubuntu package `bubblewrap`).

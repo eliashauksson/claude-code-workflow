@@ -1,6 +1,6 @@
 # Development workflow
 
-How a project is built with Claude Code in small, reviewed steps. Claude writes the code, the plans and the records, Codex writes the texts for readers, and the user reviews it. Each step is planned and approved first, then built by one subagent and reviewed by another that sees only the plan and the change. This file has the reasons, the setup and the templates. The rules that every session needs are in the project's `CLAUDE.md` (template in section 13), and the procedures are in the skills of `project-claude/`, which setup copies to `.claude/`. Places to adapt are written `<like this>`.
+How a project is built with Claude Code in small, reviewed steps. Claude writes the code, the plans and the records, Codex writes the texts for readers, and the user reviews it. Each step is planned and approved first, then built by one subagent and reviewed by another that sees only the plan and the change. This file has the reasons, the setup and the templates. The rules that every session needs are in the project's `CLAUDE.md` (template in section 13), and the procedures are in the skills of `project-claude/`, which setup copies to `.claude/` together with the branch guard, a hook that is the same in every project. Places to adapt are written `<like this>`.
 
 **The workflow on one page**
 
@@ -10,26 +10,33 @@ How a project is built with Claude Code in small, reviewed steps. Claude writes 
 4. The `executor` subagent builds the approved plan, with tests, and stops if the plan does not fit the code.
 5. The user looks at anything visible, as early as possible.
 6. Claude cleans up. `/code-review` and OpenAI's Codex, which gets the plan and the changed code, then review the code while the documents are written and checked, and the `reviewer` subagent gets only the plan and the full diff, documents included. Claude fixes those findings that hold up and belong to the step, shows the user all of them and runs the other checks (section 8).
-7. **The user reviews and approves the step.** Claude then writes the records, commits, builds the commit from a clean checkout, merges and pushes (sections 5 and 10).
+7. **The user reviews and approves the step.** Claude then writes the records, commits, builds the commit from a clean checkout, merges and pushes `main` (sections 5 and 10).
 8. A buffer step ends every milestone: no new features, everything unchecked gets checked (section 9).
 
 A bounded change, whose behaviour changes in a known way, has a short process of its own: a plan of half a page in the terminal, built by the main session, with two reviews. Small fixes and documents need no plan and no reviewer. All of them run on a branch, and the user still approves before the merge. The table in `CLAUDE.md` says which way a piece of work goes.
 
 ## 1. Setting it up in a new project
 
-1. Copy this file and the folders `tools/` and `project-claude/` to the root of the new repository.
+1. Copy this file and the folders `tools/`, `project-claude/` and `.githooks/` to the root of the new repository. If it already has a `.githooks/`, don't copy over a file that is there.
 2. Start Claude Code there and say: "Set up the workflow in `development-workflow.md`."
 3. Claude then:
+   - makes an empty first commit on `main` if the repository has no commit yet (`git commit --allow-empty -m "First commit"`), so that there is a `main` to branch from. If there is a remote and it is empty (`git ls-remote` prints nothing), it asks the user whether it may push that commit (`git push <remote> main`): GitHub takes the first branch that is pushed for the main one
+   - opens the branch `chore/workflow` from `main` before it writes any file, because the branch guard refuses edits on `main` as soon as it is set up
+   - looks at the name of the remote (`git remote`). The scripts only know `origin`, and with another name the branches would not be pushed, without a word. So it says so and offers `git remote rename <name> origin`
+   - asks the user whether every commit on a branch is pushed at once (`.githooks/post-commit`), as a backup of work that is not merged yet. It recommends yes for a private repository and no for a public one, where unfinished work would be visible at once. With a no it deletes `.githooks/post-commit` and `tools/post-commit-test.sh`, and nothing is pushed before the merge. Without a remote the hook does nothing until there is one
+   - looks whether git hooks are in use already (`git config core.hooksPath`, and files in `.git/hooks` that don't end in `.sample`). If so, they stay where they are, as switching to `.githooks` would turn the others off: the line `.claude/hooks/branch-guard.sh --commit || exit 1` goes into the `pre-commit` there as its first command, or into a new executable one, and `post-commit` is copied into that folder. `.githooks/` stays as well, as the tests read it. Hooks in `.git/hooks` run on every branch, so a branch without the guard then refuses commits until `main` is merged into it
+   - deletes `run_beside.py`, `run_hidden.py` and `test_run_hidden.py` in `tools/python/` if the program opens no windows. On any desktop but KDE Plasma 6 it deletes `run_hidden.py` and its test, as the script only exits with 125 there
    - creates the files of section 3 from the templates in section 13 and fills in the places marked `<like this>`, asking the user where it cannot know the answer
    - copies the content of `project-claude/` to `.claude/` and deletes `project-claude/`, so that the project has no second copy. The skills have nothing to fill in. What differs between projects goes into "This project" in `CLAUDE.md`
    - looks for the `executor` and `reviewer` agents in `~/.claude/agents/`. If they are missing, it creates them from section 13, in the project's `.claude/agents/`, or in `~/.claude/agents/` if the user wants them in every project
    - reads `~/.claude/CLAUDE.md`, if there is one, and tells the user where it contradicts this file, before writing the project's `CLAUDE.md`
-   - makes the hook executable (`chmod +x .claude/hooks/test-on-stop.sh`) and checks that `jq`, `flock` and `pgrep` are installed
+   - makes the hooks and scripts executable (`chmod +x .claude/hooks/*.sh .githooks/* tools/*-test.sh tools/codex-review.sh tools/codex-write.sh`) and checks that `jq`, `flock` and `pgrep` are installed, and for `run_hidden.py` also `kwin_wayland`, `dbus-run-session` and `bwrap`
    - looks for `~/.claude/tools/heavy.sh`, which the hook and every heavy job need (section 8). If it is missing, it asks the user where the workflow's repository is and, with their approval, copies `dot-claude/tools/heavy.sh` from there. Programs of this project that are heavy jobs, and its commands that are timings, go into `~/.claude/tools/heavy-names.sh`, as the script's comments say
    - adds `out/`, `.claude/settings.local.json` and `.claude/worktrees/` to `.gitignore`; the rest of `.claude/` is committed
    - saves the working habit of section 12 to its memory
    - lists the settings outside the repository (below) and offers to set them, one at a time, each with the user's approval
-   - commits all of it on a branch `chore/workflow` and asks the user to review it.
+   - switches the git hooks on with `git config core.hooksPath .githooks`, unless the project keeps its own (above). This is the last thing before the commit, and it is needed once per clone
+   - commits all of it on `chore/workflow` and asks the user to review it.
 
 **A project with no code yet** has no build or test commands, presets or second implementations to fill in. Then Claude:
 
@@ -43,14 +50,14 @@ A bounded change, whose behaviour changes in a known way, has a short process of
 - the two agents and the short global `CLAUDE.md` of section 13, if the workflow should hold in every project. Its rule on heavy jobs is worth adding in any case: without it, sessions outside a project start jobs beside a timing
 - `~/.claude/tools/heavy.sh`, one copy for the whole computer, and `heavy-names.sh` beside it
 - in auto mode, rules that let the build and test commands run in this project without a prompt, so that checks can run in the background: in `~/.claude/settings.json`, `autoMode.allow`. Its entries are plain sentences, not patterns, and the list needs `"$defaults"`, or Claude Code's built-in exceptions are lost. For example `["$defaults", "Running cmake and ctest in <project path>, also through ~/.claude/tools/heavy.sh, is allowed: local builds and tests"]`
-- the programs the workflow needs: `jq`, `flock` and `pgrep` for the hook and `heavy.sh`, `gdbus` for `run_beside.py`, and the build tools
+- the programs the workflow needs: `jq`, `flock` and `pgrep` for the hook and `heavy.sh`, `gdbus` for `run_beside.py`, `kwin_wayland`, `dbus-run-session` and `bwrap` for `run_hidden.py`, and the build tools
 - access to the models the workflow names. Fable is optional (section 6): without it, open-ended planning runs on Opus too.
 - for Codex (optional, see "Without Codex" in `CLAUDE.md`), which reviews and writes the texts for readers: the files `tools/codex-*` of this project, Codex, installed with `npm install -g --prefix ~/.local @openai/codex` and signed in with `codex login`, and `bwrap`. Ubuntu 24.04 also needs the AppArmor profile `bwrap-userns-restrict` from the package `apparmor-profiles`. `tools/codex-review.sh --check <step> <plan>` tests the export and the fence without starting Codex; it needs a login, but doesn't check that it still works.
-- as an offer, not a default: `"permissions": {"ask": ["Bash(git push *)"]}` in the project's settings, so that Claude Code asks before every push. That is one click per step, and `git -C <folder> push` gets past it.
+- as an offer, not a default: `"permissions": {"ask": ["Bash(git push *)"]}` in the project's settings, so that Claude Code asks before every push. That is one click per step, and `git -C <folder> push` gets past it. It doesn't see the pushes of `post-commit` either, as git makes them and not Claude.
 
 What must be adapted per project:
 
-- "This project" in `CLAUDE.md`. It has the build and test commands, the build presets checked beside the stop hook's (for example release, and a ThreadSanitizer build), the hook's log, the paths of the program code (not tests and documents), the parts reviewed at `high` (where a mistake is hard to see), second definitions, rules that exist more than once, config files, whether the program opens windows, the remote and whether `main` is pushed to it, and which commands are heavy jobs. An entry that doesn't apply is deleted
+- "This project" in `CLAUDE.md`. It has the build and test commands, the build presets checked beside the stop hook's (for example release, and a ThreadSanitizer build), the hook's log, the paths of the program code (not tests and documents), the parts reviewed at `high` (where a mistake is hard to see), second definitions, rules that exist more than once, config files, whether the program opens windows, the remote and whether `main` and the branches are pushed to it, and which commands are heavy jobs. An entry that doesn't apply is deleted
 - the part marked ADAPT at the top of the stop hook: its build folder, the paths the build and tests read, and its commands
 - the test framework
 - the files that Codex may not write, beyond those the script refuses already (`check_document` in `tools/codex-write.sh`, marked ADAPT, and its test)
@@ -62,7 +69,8 @@ A new project with no code yet starts with a session that writes `PLAN.md` (the 
 ## 2. Principles
 
 - **Claude and Codex write, the user reviews.** Nothing is merged into `main` until all tests pass and the user has approved the review.
-- **One step, one branch, one review.** `main` always builds and passes.
+- **One step, one branch, one review.** The branch is opened before the first edit, so that a plan and its notes never lie uncommitted on `main` or on another step's branch. `main` always builds and passes.
+- **Commit each working stage.** Work that lies uncommitted is lost with the computer, and one commit at the end of a step puts hours of work at risk. So each stage that works is committed, and if the project wants it, a hook pushes the branch at once. A pushed branch is not amended or rebased, as GitHub then refuses the next push. `out/` is not covered: it stays on the computer.
 - **Plan, then build.** Anything that is not a small fix gets a plan, and the user approves it before any code changes. The `executor` builds from the plan file without planning again.
 - **Fresh eyes review.** The `reviewer` gets the plan and the full diff and nothing else: not the conversation, and not what Claude thinks of the change. It cannot edit. Codex, a model of another company, gets the plan and the changed code, because planner, builder and `reviewer` are one model and can share a blind spot.
 - **Try before deciding.** The claim a plan depends on most, and is least sure of, is tried on real data before the plan is approved.
@@ -100,7 +108,10 @@ A new project with no code yet starts with a session that writes `PLAN.md` (the 
 | `tools/codex-fence.sh`, `tools/codex-test-setup.sh` | The fence, the settings (models, efforts, limits) and the test setup that both Codex scripts need | Rarely |
 | `tools/codex-review.sh`, `tools/codex-review-relay.js` and their test `tools/codex-review-test.sh` | The Codex review: copies the files git knows, puts Codex behind a fence, tests the fence, runs the review (check 5 in `checks.md`) | Rarely |
 | `tools/python/check_docs.py` and its test `tools/python/test_check_docs.py` | Finds names of files in the documents that don't exist (check 7) | Rarely |
-| `.claude/settings.json`, `.claude/hooks/test-on-stop.sh` | The default model and effort, and the hook that builds and tests before Claude stops | Rarely |
+| `tools/python/run_beside.py`, `tools/python/run_hidden.py` and its test `tools/python/test_run_hidden.py` | Run a program that opens windows: `run_hidden.py` without showing them, for checks and pictures, `run_beside.py` behind the user's windows, for frame timings ("Windows" in `CLAUDE.md`). Only in a project that opens windows, and `run_hidden.py` only on KDE Plasma 6 | Rarely |
+| `.claude/settings.json`, `.claude/hooks/test-on-stop.sh` and its test `tools/stop-hook-test.sh` | The default model and effort, and the hook that builds and tests before Claude stops, in the folder the session works in; for the app's worktree sessions that needs a main folder whose branch has this version. The settings also start the branch guard | Rarely |
+| `.claude/hooks/branch-guard.sh`, `.githooks/pre-commit` and their test `tools/branch-guard-test.sh` | Refuses Claude's edits and ordinary commits on `main`, on `claude/...` and on a detached checkout; trials under `out/` may be edited. It can't tell whether another branch is the right one, and git doesn't ask it about merges, cherry-picks and reverts that run without a conflict. The commit half is switched on once per clone: `git config core.hooksPath .githooks`. Neither half works on a branch cut before the guard was merged until `main` is merged into it, and the edit half needs that in the main folder too, whose copy the app's worktree sessions run | Rarely; the guard is the same in every project |
+| `.githooks/post-commit` and its test `tools/post-commit-test.sh` (optional) | Pushes the branch to `origin` after every commit, never `main`. Without an `origin` it does nothing. A merge without conflicts goes along with the next commit, as git runs no hook for it that pushes. If the push fails, it says so and the commit stays. It sets no upstream, or `git branch -d` would delete a branch that is on GitHub but not in `main`. Switched on with `pre-commit`, and like it missing on a branch until `main` is merged into it | Rarely |
 | `~/.claude/tools/heavy.sh`, and `heavy-names.sh` beside it | Runs heavy jobs side by side, whichever session, project or folder starts them, and gives a timing the whole computer to itself. Whoever has to wait is told for what and about how long. The hook uses it too. The second file has the names of this computer's own heavy programs and timings. The script and its test are in `dot-claude/tools/` of the workflow's repository | Rarely; one copy for all projects |
 | `out/` (gitignored) | Throwaway scripts, runs, pictures, worktrees and downloaded sources of plans and studies, and the diff given to the reviewer, one folder per step (`out/s12/`, `out/<topic>/`) | Any session; Claude cleans it up at the end of every step |
 
@@ -143,6 +154,7 @@ The procedure is in the skill `step` (`.claude/skills/step/SKILL.md`): plan, bui
 
 - **One session on Opus takes a step from plan to merge.** The **main session** plans, talks to the user, runs the checks and writes the records. The **`executor`** builds. The **`reviewer`** and **Codex** review.
 - **Three sizes of work.** A small fix needs no plan. A bounded change changes the behaviour in a known way, so a plan in the terminal and two reviews are enough. Everything larger, and everything that touches what later work depends on, gets the whole process.
+- **The branch comes first,** also before planning. Opened only after the plan's approval, it comes too late: by then the work lies on whatever branch was open. A written rule alone did not hold, so a script refuses work on `main`, on the app's own branches and on a detached checkout. Whether that work belongs to the branch it is on is still for Claude to see.
 - **The plan must stand on its own,** because the `executor` and the `reviewer` have not seen the conversation.
 - **A fresh subagent checks the plan** before the user sees it. It knows nothing but the plan and the code, like the `executor` later, so it finds the questions that the `executor` could only answer by stopping.
 - **Claude writes the plans and records, Codex the texts for readers.** Plans and records cost Codex more than half of its tokens before, and its limit is better spent on reviews, where it has found bugs that no other review saw.
@@ -175,7 +187,7 @@ The procedure is in the skill `step` (`.claude/skills/step/SKILL.md`): plan, bui
 
 ## 7. The plan file
 
-Path: `docs/plans/sNN-plan.md`. It is committed on the step branch once the user has approved it, so it merges with the step and plans stay comparable later. After that only "Execute notes" changes, and a second round if one is needed.
+Path: `docs/plans/sNN-plan.md`. It is committed on the step branch once the user has approved it (before that only as a draft that says so in its first line, if a session pauses), so it merges with the step and plans stay comparable later. After that only "Execute notes" changes, and a second round if one is needed.
 
 It has two readers who know nothing but what it says: the `executor`, who builds from it, and the `reviewer`, who looks for what the plan asks and the diff lacks, and for what the diff does beyond the plan. A requirement that is not in the plan can't be found missing.
 
@@ -314,9 +326,9 @@ The user's other corrections and requests are now rules in `CLAUDE.md` and the s
 
 ## 13. Templates
 
-### `.claude/skills/`
+### `.claude/skills/` and `.claude/hooks/branch-guard.sh`
 
-The skills are not templates: they come from `project-claude/` and are the same in every project, so a newer version is copied over the old one. `step`, with its `checks.md`, says how a step runs, `buffer-step` what a buffer step adds, and `write-docs` how Codex writes.
+The skills and the branch guard are not templates: they come from `project-claude/` and are the same in every project, so a newer version is copied over the old one. `step`, with its `checks.md`, says how a step runs, `buffer-step` what a buffer step adds, and `write-docs` how Codex writes. The guard refuses edits and commits where no work belongs (section 3). `.githooks/`, which switches it on for commits, is ready to use too.
 
 ### `CLAUDE.md`
 
@@ -331,8 +343,8 @@ Before starting, read `STATUS.md` (Current step, Not yet checked, Known limits, 
 
 | Work | What it is | How |
 |---|---|---|
-| A small fix | Also a rename, a typo anywhere, or documents that you write | Directly on a branch. No plan, `executor`, `reviewer` or skill |
-| Texts for readers | README, guides, research and study texts, interface text | Directly on a branch, with the skill `write-docs`. No plan, `executor` or `reviewer` |
+| A small fix | Also a rename, a typo anywhere, or documents that you write | Directly. No plan, `executor`, `reviewer` or skill |
+| Texts for readers | README, guides, research and study texts, interface text | Directly, with the skill `write-docs`. No plan, `executor` or `reviewer` |
 | **A bounded change** | The behaviour changes in a known way, under about 200 lines of program code, and no frozen definition, file format, public interface, pinned result or rule that exists twice is touched | The short process below |
 | A numbered step, or anything larger than a bounded change | Also when you go on with one or its plan was just approved | The skill `step` |
 | A buffer step | The review that ends a milestone | The skills `buffer-step` and `step` |
@@ -340,26 +352,27 @@ Before starting, read `STATUS.md` (Current step, Not yet checked, Known limits, 
 
 Load the skill before you start. If it isn't available, read `.claude/skills/step/SKILL.md`. The `executor` and `reviewer` subagents follow their own files and start none of these skills; an `executor`'s plan is already approved, so it builds it and doesn't plan again, hand it on or commit.
 
-**Bounded change.** On a branch. Show a plan of half a page, at most 250 words, in the terminal (goal, files, Conventions touched, tests with their expected values, done when, out of scope) and wait for approval. Build it yourself, with tests. If it changes what the program shows, the user looks first. Then `/code-review medium` and, once the documents are done, the `reviewer` with the plan and the full diff. Codex reviews it too only if it touches a part that "This project" names as reviewed at `high`. Run checks 1, 2, 4, 7 and 8 of `.claude/skills/step/checks.md`, show the findings and ask for approval to merge. `HISTORY.md` gets one line; `STATUS.md` changes only if its Next action, limits or open questions do. If it grows past these limits, stop and plan it as a step.
+**Bounded change.** Show a plan of half a page, at most 250 words, in the terminal (goal, files, Conventions touched, tests with their expected values, done when, out of scope) and wait for approval. Build it yourself. If it changes what the program shows, the user looks first. Then `/code-review medium` and, once the documents are done, the `reviewer` with the plan and the full diff. Codex reviews it only if it touches a part reviewed at `high` ("This project"). Run checks 1, 2, 4, 7 and 8 of `.claude/skills/step/checks.md`, show the findings and ask for approval to merge. `HISTORY.md` gets one line; `STATUS.md` changes only if its Next action, limits or open questions do. If it grows past these limits, stop and plan it as a step.
 
 **Work of every size**
 
-- Start from a `main` that builds and passes its tests, on a branch of its own (`step/...`, `fix/...`, `docs/...`, `chore/...`, `plan/...`).
-- If a small fix turns out not to be small, stop and plan. For small fixes run the stop hook, and checks 7 and 8 of `.claude/skills/step/checks.md` if they apply.
-- Commit only on a branch: a subject that says what the change did, a body of short bullets, the attribution lines.
-- There are two approvals: the plan, before any code changes, and the finished work, before it is merged. Approval of finished work covers its records, commit, merge (`git merge --no-ff`) and push. Don't ask again for each.
+- **Branch first.** Before the first edit, a plan's included, open a branch from an up-to-date `main` that passes its tests: `step/...`, `fix/...`, `docs/...`, `chore/...`, `plan/...`. Unrelated work gets its own, in a worktree if the folder holds another session's unsaved work. Delete merged branches, pushed ones on GitHub too. `branch-guard.sh` checks part.
+- If a small fix turns out bigger, stop and plan. Otherwise run the stop hook, and checks 7 and 8 of `.claude/skills/step/checks.md` if they apply.
+- **Commit each working stage:** the approved plan, the `executor`'s report, the user's look, review fixes, any pause. If `post-commit` pushes the branch ("Remote"), don't amend or rebase it: merge `main` in.
+- Commit messages: a subject (what changed, or "unfinished"), short bullets, attribution lines.
+- Two approvals: the plan, before any code changes, and the finished work, before the merge. The second covers records, merge (`git merge --no-ff`) and pushing `main`. Don't ask again. Branch commits and pushes need none.
 
 ## Every session
 
 - **One question at a time,** in each message or AskUserQuestion call, with your recommendation.
-- **Models.** Claude runs on Opus 5.6. Suggest Fable only for vague, open-ended planning or a second opinion on a major architecture decision, say why, and let the user decide. An ordinary step is neither. Don't change the model in the middle of a session.
+- **Models.** Claude runs on Opus 5.6. Suggest Fable only for vague, open-ended planning or a second opinion on a major architecture decision, say why, and let the user decide. Don't change the model in the middle of a session.
 - Don't pass a model or effort when starting the `executor` or `reviewer`; their files set both.
 - **Build only what is asked:** no options or extension points for later, and no abstraction without a second user now. Out-of-scope findings go into `STATUS.md` Open questions, not the code.
-- **Tests come with every code change** and prove what it does: unit tests in the project's framework, or check scripts that the test run starts. Each new test is seen to fail once: break the rule it checks on purpose (a changed constant, a skipped branch, the old rule back), run it, see it fail, restore the code. The report names each rule and whether it was caught; a test that misses its broken rule is strengthened.
+- **Tests come with every code change** and prove what it does: unit tests in the project's framework, or check scripts that the test run starts. Each new test is seen to fail once: break the rule it checks on purpose (a changed constant, a skipped branch, the old rule back), run it, restore the code. The report names each rule and whether it was caught; a test that misses its broken rule is strengthened.
 - **You write** plans, records, conventions, model cards, commit messages, the workflow's files, prompts, model inputs, comments, docstrings and isolated version, date or count updates. Codex writes the texts for readers.
-- **Reports.** Start with the result and what it means for the user, then what they need to decide. Use plain, full sentences, explain a term or step number the first time, and leave side details to the records. Where figures are compared or change over time, show a chart, and keep a table for exact values.
-- **Time.** Give a rough time with every plan (building and checks separately) and when starting a trial or long run, based on similar steps. Say so when it turns out much longer, and give the actual time at the end.
-- **Slow commands,** for the `executor` too: drop none. Run independent ones together, except timings. Start each heavy job in the background with `~/.claude/tools/heavy.sh <command>`, a timing with `--timing` before the command, and read its output: if it waits, tell the user for what and how long. Make a script you write to check or measure something finish in about a minute, unless a reliable answer needs longer.
+- **Reports.** Start with the result and what it means for the user, then what they need to decide. Use plain, full sentences, explain terms and step numbers the first time, and leave side details to the records. Show a chart where figures are compared or change over time, a table for exact values.
+- **Time.** Give a rough time, based on similar steps, with every plan (building and checks separately), trial and long run. Say when it takes much longer, and the actual time at the end.
+- **Slow commands,** for the `executor` too: drop none. Run independent ones together, except timings, and make checking or measuring scripts finish in about a minute, unless accuracy needs longer.
 
 ## Without Codex
 
@@ -367,7 +380,7 @@ This overrides all Codex instructions here and in the skills. Run `codex login s
 
 On failure skip Codex throughout: no task files and neither script. Don't stop, ask, wait, install Codex or log in. Write all its texts yourself, in every language; the `executor` still skips documents. Keep the other reviews. Say so in one sentence of the summary. In `HISTORY.md`, "Written" credits Claude and "Reviews" says Codex didn't run.
 
-If a script fails later (expiry, exhausted quota), go on without Codex in the same way.
+If a script fails later (expiry, exhausted quota), do the same.
 
 ## This project
 
@@ -379,15 +392,15 @@ If a script fails later (expiry, exhausted quota), go on without Codex in the sa
 - **Second definitions:** <which independent checks the tests run, on what, and the command>
 - **Rules that exist twice:** <name them>
 - **Config files:** <every file in `configs/`>
-- **Windows:** <Start everything that opens one (smoke tests, screenshots, frame timings) with `python3 tools/python/run_beside.py <program> ...`, so it opens on the terminal's workspace and not where the user is working>
-- **Remote:** <its name, and whether `main` is pushed to it>
-- **Heavy jobs:** <full builds, tests, studies, timings: the commands>
+- **Windows:** <Run smoke tests and screenshots unseen, with `python3 tools/python/run_hidden.py <program> ...`; only frame timings with `run_beside.py`, behind the user's windows. Where `run_hidden.py` can't run (it needs KDE Plasma 6), start the program directly>
+- **Remote:** <`origin`, or none; whether `main` is pushed to it, and whether `post-commit` pushes the branches>
+- **Heavy jobs** (<full builds, tests, studies: the commands>): start in the background with `~/.claude/tools/heavy.sh <command>`; timings (<the commands>) with `--timing` before the command, to run alone. If it says it waits, tell the user for what and how long.
 
 ## As the project grows
 
 - Prefer a test or script to a written rule.
 - Put a rule in a header comment next to its code, and point to it from Conventions.
-- Keep this file under 1,400 words once "This project" is filled in; step- or area-specific things go into `STATUS.md` or the code.
+- Keep this file under 1,400 words; step- or area-specific things go into `STATUS.md` or the code.
 ```
 
 ### `STATUS.md`
@@ -544,12 +557,24 @@ It is the user's own file, so Claude adds this only with the user's approval, an
 
 ### `.claude/settings.json`
 
-Opus is the default model, and the stop hook is set up here. Commit this file and the hook, so that a change to them shows up in the diff and the reviews. Settings for this computer only go into `.claude/settings.local.json`, which the `.gitignore` below leaves out. The settings that live outside the repository (effort, auto-mode rules) are in section 1. To fix the effort for one project, add `"modelSettings": {"claude-opus-5-6": {"effortLevel": "high"}}`. Its keys are full model IDs, so an entry for one version does nothing for the next: update it when the model changes.
+Opus is the default model, and the branch guard and the stop hook are set up here. Commit this file and the hooks, so that a change to them shows up in the diff and the reviews. Settings for this computer only go into `.claude/settings.local.json`, which the `.gitignore` below leaves out. The settings that live outside the repository (effort, auto-mode rules) are in section 1. To fix the effort for one project, add `"modelSettings": {"claude-opus-5-6": {"effortLevel": "high"}}`. Its keys are full model IDs, so an entry for one version does nothing for the next: update it when the model changes.
 
 ```json
 {
   "model": "opus",
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/branch-guard.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
@@ -568,7 +593,7 @@ Opus is the default model, and the stop hook is set up here. Commit this file an
 
 ### `.claude/hooks/test-on-stop.sh`
 
-Builds and tests whenever Claude stops and no run has passed on this code yet. It does nothing while the `executor` is at work, and runs at the next stop after that. **Every full test run goes through this script,** by hand too (check 1 in `checks.md`): it records a pass for the content of the files, in the git folder that all worktrees share, so nobody repeats it on the same code. The build and tests are a heavy job, so it needs `~/.claude/tools/heavy.sh` (section 8); behind a timing, or another build in the same build folder, the automatic run hands back to Claude at once. Make it executable (`chmod +x`). It also needs `jq`. Adapt the part marked ADAPT at the top; the rest is the same in every project, so a newer version replaces it as a whole. Keep the tests fast enough to run at every stop: for C++, a debug build at `-O1` (with AddressSanitizer and UBSan, warnings as errors) and tests run in parallel help most.
+Builds and tests whenever Claude stops and no run has passed on this code yet, in the checkout the session works in, also if that is a worktree. It does nothing while the `executor` is at work, and runs at the next stop after that. **Every full test run goes through this script,** by hand too (check 1 in `checks.md`): it records a pass for the content of the files, in the git folder that all worktrees share, so nobody repeats it on the same code. The build and tests are a heavy job, so it needs `~/.claude/tools/heavy.sh` (section 8); behind a timing, or another build in the same build folder, the automatic run hands back to Claude at once. Make it executable (`chmod +x`). It also needs `jq`. Adapt the part marked ADAPT at the top; the rest is the same in every project, so a newer version replaces it as a whole. Keep the tests fast enough to run at every stop: for C++, a debug build at `-O1` (with AddressSanitizer and UBSan, warnings as errors) and tests run in parallel help most.
 
 ```bash
 #!/usr/bin/env bash
@@ -586,9 +611,13 @@ Builds and tests whenever Claude stops and no run has passed on this code yet. I
 # With --always it runs although this code has passed. The clean checkout needs
 # that: it looks for files that git ignores, which the fingerprint can't see.
 #
-# It tests the checkout it lies in. Passes are recorded in the git folder, which
-# all worktrees share, in a file named by a fingerprint of this script and of
-# every file the build and tests read.
+# It tests the checkout the session works in: Claude Code runs the main folder's
+# copy for a session in a worktree, and that hands over to the worktree's own. A
+# run by hand tests the checkout the script lies in. A repository below a folder
+# called out is not supported. Test: tools/stop-hook-test.sh
+#
+# Passes are recorded in the git folder, which all worktrees share, in a file
+# named by a fingerprint of this script and of every file the build and tests read.
 #
 # The build and tests are a heavy job (~/.claude/tools/heavy.sh): they run beside
 # others, but wait for a timing, which has the computer to itself, and for whatever
@@ -602,6 +631,8 @@ set -uo pipefail
 build_dir=build/debug   # where the log goes
 paths=(CMakeLists.txt CMakePresets.json src tests)   # everything the build and tests read
 build_and_test() {
+    # A worktree lacks what git ignores. If the tests need some of it, such as a
+    # Python environment, link it here from the main folder.
     # Configure every time (about 1 s), so preset changes always apply.
     cmake --preset debug &&
         cmake --build --preset debug &&
@@ -614,6 +645,23 @@ always=false
 
 input=$(cat)
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 0
+
+# Hand over to the checkout of the session's folder, if it is another one of this
+# repository. A trial's checkout under out/ counts as the one around it. The folder
+# is where the session stands: nothing tells a worktree it works in from one it only
+# looks into, so stopping there leaves the session's own code to the next stop.
+common_dir() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
+folder=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)
+folder=${folder%%/out/*}
+if [ -n "$folder" ] && [ "$(common_dir "$folder")" = "$(common_dir .)" ]; then
+    checkout=$(git -C "$folder" rev-parse --show-toplevel)
+    if [ "$checkout" != "$(git rev-parse --show-toplevel)" ]; then
+        copy=$checkout/.claude/hooks/test-on-stop.sh
+        [ -x "$copy" ] && exec "$copy" <<<"$input"
+        echo "Stop hook: the tests did not run, as there is no $copy. Merge main into that branch." >&2
+        exit 1
+    fi
+fi
 
 active=$(jq -r '.stop_hook_active // false' <<<"$input" 2>/dev/null)
 
@@ -737,7 +785,7 @@ else
 fi
 
 if [ "$active" = "true" ]; then
-    jq -n --arg m "Stop hook: the build or tests fail$unchanged. Full log: $log" \
+    jq -n --arg m "Stop hook: the build or tests fail$unchanged. Full log: $PWD/$log" \
         '{systemMessage: $m}'
     exit 0
 fi
@@ -745,8 +793,8 @@ fi
 {
     echo "Stop hook: the build or tests fail$unchanged. Fix this before stopping."
     echo "If you must stop anyway (for example, to ask the user something), say that the tests fail and why."
-    echo "If the failure was not caused by the code (a killed run, a flaky test), run this script again: echo '{}' | .claude/hooks/test-on-stop.sh --always"
-    echo "Full log: $log. Last 40 lines, passing tests left out:"
+    echo "If the failure was not caused by the code (a killed run, a flaky test), run this script again: echo '{}' | $(printf %q "$PWD/$self") --always"
+    echo "Full log: $PWD/$log. Last 40 lines, passing tests left out:"
     grep -vE '^ +Start +[0-9]+: |Test +#[0-9]+: .*Passed' "$log" | tail -n 40
 } | jq -Rs '{decision: "block", reason: .}'
 exit 2
@@ -761,140 +809,16 @@ out/
 .claude/worktrees/
 ```
 
-### `tools/python/run_beside.py` (only if the program opens windows)
+### The window scripts in `tools/python/` (only if the program opens windows)
 
-For KDE Plasma 6 on Wayland. It opens the program's windows on the terminal's workspace and leaves the keyboard focus alone. On other desktops it runs the program anyway, with a warning, so another desktop needs its own version (for X11, `wmctrl` or `xdotool` can move a window by its process id).
+They are files of their own: `run_beside.py`, and `run_hidden.py` with its test `test_run_hidden.py`.
 
-```python
-"""Runs a program so that its windows open on the workspace (virtual desktop) of the
-terminal this was started from, and not on the one being looked at.
-
-Usage: python3 tools/python/run_beside.py <program> [arguments...]
-
-For KDE Plasma 6, where a Wayland program cannot choose its workspace but a script
-in the window manager can: for as long as the program runs, KWin holds a script that
-moves each window of the program's process to the workspace of the terminal's window,
-the nearest of this process's ancestors that has one. While another workspace is shown,
-the keyboard stays with the window that had it. Nothing is left behind in KWin's
-settings. Elsewhere the program is run all the same, with a warning. The exit status is
-the program's. Needs only the standard library and gdbus.
-"""
-
-from __future__ import annotations
-
-import os
-import re
-import subprocess
-import sys
-import tempfile
-from pathlib import Path
-
-KWIN_SCRIPT = """
-const ancestors = %(ancestors)s;  // the nearest first
-const program = %(program)d;
-function terminal() {
-    for (const pid of ancestors) {
-        const found = workspace.windowList().find(w => w.pid === pid && w.normalWindow);
-        if (found) {
-            return found;
-        }
-    }
-    return null;
-}
-let before = workspace.activeWindow;  // the last active window that is not the program's
-function remember(w) {
-    if (w && w.pid !== program) {
-        before = w;
-    }
-}
-function place(w) {
-    const beside = w.pid === program ? terminal() : null;
-    if (!beside) {
-        return;
-    }
-    w.desktops = beside.desktops;
-    // KWin has already given the new window the keyboard, and leaves it there when the
-    // window moves to a workspace that is not shown.
-    const shown = w.desktops.length === 0 || w.desktops.includes(workspace.currentDesktop);
-    if (!shown && before) {
-        workspace.activeWindow = before;
-    }
-}
-workspace.windowActivated.connect(remember);
-workspace.windowAdded.connect(place);
-"""
-
-
-def ancestors() -> list[int]:
-    """The processes above this one, the nearest first, without init."""
-    found = []
-    pid = os.getppid()
-    while pid > 1:
-        found.append(pid)
-        # The name, in brackets, can hold anything; the parent is the second field after it.
-        pid = int(Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[1])
-    return found
-
-
-def kwin(path: str, method: str, *arguments: str) -> str:
-    return subprocess.run(
-        ["gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", path,
-         "--method", method, *arguments],
-        check=True, capture_output=True, text=True, timeout=5,
-    ).stdout  # fmt: skip
-
-
-def load(program: int, name: str) -> None:
-    text = KWIN_SCRIPT % {"ancestors": ancestors(), "program": program}
-    with tempfile.NamedTemporaryFile("w", suffix=".js") as file:
-        file.write(text)
-        file.flush()
-        answer = kwin("/Scripting", "org.kde.kwin.Scripting.loadScript", file.name, name)
-        number = int(re.search(r"-?\d+", answer)[0])
-        if number < 0:
-            raise OSError("KWin did not take the script")
-        kwin(f"/Scripting/Script{number}", "org.kde.kwin.Script.run")
-
-
-def main() -> int:
-    if len(sys.argv) < 2:
-        raise SystemExit(__doc__)
-    ready, go = os.pipe()
-    program = os.fork()
-    if program == 0:  # waits until KWin knows its process number, which exec keeps
-        os.close(go)
-        os.read(ready, 1)
-        os.close(ready)
-        try:
-            os.execvp(sys.argv[1], sys.argv[1:])
-        except OSError as error:
-            print(f"{sys.argv[1]}: {error.strerror}", file=sys.stderr, flush=True)
-            os._exit(127)
-    os.close(ready)
-    name = f"run-beside-{program}"
-    try:
-        load(program, name)
-    except (OSError, subprocess.SubprocessError) as error:
-        print(f"run_beside: the window opens where it will: {error}", file=sys.stderr, flush=True)
-    os.close(go)
-    try:
-        status = os.waitpid(program, 0)[1]
-    finally:
-        subprocess.run(
-            ["gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/Scripting",
-             "--method", "org.kde.kwin.Scripting.unloadScript", name],
-            capture_output=True,
-        )  # fmt: skip
-    return os.waitstatus_to_exitcode(status) % 256
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-```
+- **`run_hidden.py`** runs a program without showing its windows, in a window manager of its own that draws to no screen. It is for smoke tests and screenshots. Its times mean nothing. It needs KDE Plasma 6, `dbus-run-session` and `bwrap`; where it can't run, it exits with 125 and never opens a window on the desktop.
+- **`run_beside.py`** opens the program's windows on the terminal's workspace, behind the other windows, and leaves the keyboard focus alone. It is for frame timings, which need a real screen. It is made for KDE Plasma 6 on Wayland. On other desktops it runs the program anyway, with a warning, so another desktop needs its own version (for X11, `wmctrl` or `xdotool` can move a window by its process id).
 
 ## 14. Keeping it working
 
-- When the workflow itself changes, change this file, `CLAUDE.md` and the skills together, on a branch of their own (`chore/...`), with the same review. After a change to a script in `tools/`, run its own test (`codex-review-test.sh`, `codex-write-test.sh`, `test_check_docs.py`), as the project's test run doesn't. The test of `heavy.sh` and of the hook's waiting is `dot-claude/tools/heavy-test.sh` in the workflow's repository. Write the reason into `PLAN.md`'s decision log or the commit body.
+- When the workflow itself changes, change this file, `CLAUDE.md` and the skills together, on a branch of their own (`chore/...`), with the same review. After a change to a script in `tools/` or a hook, run its own test (`branch-guard-test.sh`, `post-commit-test.sh`, `stop-hook-test.sh`, `codex-review-test.sh`, `codex-write-test.sh`, `test_check_docs.py`, `test_run_hidden.py`), as the project's test run doesn't. The test of `heavy.sh` and of the hook's waiting is `dot-claude/tools/heavy-test.sh` in the workflow's repository. That one and `test_run_hidden.py` have time limits, but run beside other jobs like any test. If a limit fails while the computer is busy, run the test again before the failure counts. Write the reason into `PLAN.md`'s decision log or the commit body.
 - Measure the workflow too: the model lines in `HISTORY.md` show whether a change (another model, another split of the work, earlier looks) gave fewer review rounds, fewer plan changes and fewer later fixes. Before a decision such as a plan renewal, fill in the open "Fixes needed after merge" lines and compare the steps since the change with a baseline. Record the decision in `PLAN.md`'s decision log.
 - Look for lost time in the session logs now and then. A slow stop hook can take a large share of a session; running the tests in parallel and building debug at `-O1` can make it many times faster.
 - Keep the stop hook fast. A slow hook makes every stop expensive; speed up the debug build before cutting tests.
