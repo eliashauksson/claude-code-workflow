@@ -26,8 +26,8 @@ To update the skills and the branch guard of a project later, copy the content o
 
 A project that was set up before 2026-12-27 needs the following, on a branch of its own:
 
-1. Copy `development-workflow.md`, the folder `.githooks/`, and the content of `project-claude/` over the project's
-   `.claude/`. From `tools/` copy the new files (`branch-guard-test.sh`, `post-commit-test.sh`, `stop-hook-test.sh`, and
+1. Copy `development-workflow.md`, the folder `.githooks/`, but not over a file that is there, and the content of
+   `project-claude/` over the project's `.claude/`. From `tools/` copy the new files (`branch-guard-test.sh`, `post-commit-test.sh`, `stop-hook-test.sh`, and
    in `python/` the window scripts with their test) and the changed ones: `codex-review-test.sh`, and `codex-fence.sh`
    and `codex-review.sh`, which keep the project's own values in their parts marked ADAPT. Copy `post-commit` and its test
    only if the user wants the branches pushed, and the window scripts only if the program opens windows. Section 1 of
@@ -37,7 +37,7 @@ A project that was set up before 2026-12-27 needs the following, on a branch of 
 4. Take over the changed lines of the `CLAUDE.md` template: everything outside "This project", and there "Windows",
    "Remote" and "Heavy jobs".
 5. Make the new hooks and scripts executable and run `git config core.hooksPath .githooks`, once per clone. A project
-   with git hooks of its own does as section 1 says instead.
+   with git hooks of its own, also in `.githooks/`, does as section 1 says instead. Then run the tests of the hooks.
 6. Once this is merged, merge `main` into the open branches, as they have none of the hooks before that.
 
 **`tools/`** has a check of the documents, the scripts that open a program's windows out of the way, the tests of the

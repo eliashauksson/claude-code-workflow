@@ -88,7 +88,7 @@ check "and with the version pushed before still in the history" git merge-base -
 git remote remove origin
 commit ten
 check "without a remote the commit stays" [ "$(git log -1 --format=%s)" = ten ]
-check "and nothing is said" not says "Not pushed"
+check "and nothing is said but git's own line" [ "$(sed 's/ [0-9a-f]*\] /] /' "$root/message")" = "[step/s1] ten" ]
 
 [ $failed -eq 0 ] && echo "All cases as expected." || echo "Some cases FAILED."
 exit $failed
