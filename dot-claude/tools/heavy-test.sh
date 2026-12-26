@@ -565,7 +565,7 @@ test_folder() {
     run_hook "$one" "$by_hand"
     check "of two runs in one folder the second finds the first one's pass" [ $? -eq 0 ]
     check "and doesn't test again" order "$ran"
-    check "it says what it waited for" has "$root/err" "another run of these tests in the same folder, $one"
+    check "it says what it waited for" has "$root/err" "another run of these tests, or a build that holds their lock, in $one"
     wait
     start
     (echo "$by_hand" | test_s=1 "$one/$hook" --always >/dev/null 2>&1) &
@@ -672,7 +672,7 @@ test_failed() {
     sleep 0.6
     run_hook "$one" "$automatic"
     check "nor the automatic run of another session" [ $? -eq 2 ]
-    check "which it names" has "$root/out" "another run of these tests in the same folder, $one"
+    check "which it names" has "$root/out" "another run of these tests, or a build that holds their lock, in $one"
     wait
     echo broken again >"$one/src/code.txt"
     test_status=8 run_hook "$one" "$by_hand"
